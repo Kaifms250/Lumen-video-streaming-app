@@ -37,6 +37,7 @@ export function VideoPlayer({ src, autoPlay = true, initialTime, onProgress }: P
   const [selectedQuality, setSelectedQuality] = useState("auto");
   const [activeResolution, setActiveResolution] = useState<number | null>(null);
   const [qualityError, setQualityError] = useState<string | null>(null);
+  const [connectionStatus, setConnectionStatus] = useState<"offline" | "reconnecting" | null>(null);
 
   // Attach HLS stream on mount / when src changes. Cleanup on unmount.
   useEffect(() => {
@@ -49,10 +50,12 @@ export function VideoPlayer({ src, autoPlay = true, initialTime, onProgress }: P
     setSelectedQuality("auto");
     setActiveResolution(null);
     setQualityError(null);
+    setConnectionStatus(null);
 
     const attached = attachHlsStream(video, src, {
       onQualityLevels: setQualityOptions,
       onResolutionChange: setActiveResolution,
+      onConnectionStatus: setConnectionStatus,
       onQualityError: (message) => {
         setSelectedQuality("auto");
         setQualityError(message);
@@ -74,6 +77,7 @@ export function VideoPlayer({ src, autoPlay = true, initialTime, onProgress }: P
       onError: (msg) => {
         setError(msg);
         setLoading(false);
+        setConnectionStatus(null);
       },
     });
     playerRef.current = attached;
@@ -104,7 +108,7 @@ export function VideoPlayer({ src, autoPlay = true, initialTime, onProgress }: P
     const onPause = () => setPlaying(false);
     const onWaiting = () => setBuffering(true);
     const onPlaying = () => setBuffering(false);
-    const onErr = () => setError("Stream unavailable");
+    const onErr = () => setError("Stream unavailable. Please retry playback.");
 
     video.addEventListener("timeupdate", onTime);
     video.addEventListener("durationchange", onDur);
@@ -158,6 +162,18 @@ export function VideoPlayer({ src, autoPlay = true, initialTime, onProgress }: P
     }
   };
 
+  const retryPlayback = () => {
+    if (playerRef.current?.retry()) {
+      setError(null);
+      setLoading(false);
+      setConnectionStatus("reconnecting");
+    }
+  };
+
+  const connectionMessage = connectionStatus === "offline"
+    ? "Connection lost. Waiting for network…"
+    : "Reconnecting to stream…";
+
   return (
     <div style={{ width: "100%", maxWidth: 960, margin: "0 auto" }}>
       <div style={{ position: "relative", width: "100%", background: "#000" }}>
@@ -171,10 +187,28 @@ export function VideoPlayer({ src, autoPlay = true, initialTime, onProgress }: P
         {loading && !error && (
           <div style={overlayStyle}>Loading…</div>
         )}
-        {buffering && !loading && !error && (
+        {connectionStatus && !error && (
+          <div
+            className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-background/80 px-4 text-center text-foreground"
+            role="status"
+            aria-live="polite"
+          >
+            <p>{connectionMessage}</p>
+            <Button variant="secondary" size="sm" onClick={retryPlayback}>Retry now</Button>
+          </div>
+        )}
+        {buffering && !loading && !error && !connectionStatus && (
           <div style={overlayStyle}>Buffering…</div>
         )}
-        {error && <div style={overlayStyle}>{error}</div>}
+        {error && (
+          <div
+            className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-background/90 px-4 text-center text-foreground"
+            role="alert"
+          >
+            <p>{error}</p>
+            <Button variant="secondary" size="sm" onClick={retryPlayback}>Retry</Button>
+          </div>
+        )}
 
         {!error && activeResolution && (
           <div className="absolute right-3 top-3 rounded-sm bg-background/80 px-2 py-1 text-xs font-semibold text-foreground backdrop-blur-sm">
