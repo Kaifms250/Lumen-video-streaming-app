@@ -26,6 +26,7 @@ function formatTime(sec: number): string {
 export function VideoPlayer({ src, autoPlay = true, initialTime, onProgress }: Props) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const playerRef = useRef<AttachedPlayer | null>(null);
+  const connectionStatusRef = useRef<"offline" | "reconnecting" | null>(null);
 
   const [loading, setLoading] = useState(true);
   const [buffering, setBuffering] = useState(false);
@@ -50,12 +51,17 @@ export function VideoPlayer({ src, autoPlay = true, initialTime, onProgress }: P
     setSelectedQuality("auto");
     setActiveResolution(null);
     setQualityError(null);
+    connectionStatusRef.current = null;
     setConnectionStatus(null);
 
     const attached = attachHlsStream(video, src, {
       onQualityLevels: setQualityOptions,
       onResolutionChange: setActiveResolution,
-      onConnectionStatus: setConnectionStatus,
+      onConnectionStatus: (status) => {
+        connectionStatusRef.current = status;
+        if (status) setError(null);
+        setConnectionStatus(status);
+      },
       onQualityError: (message) => {
         setSelectedQuality("auto");
         setQualityError(message);
@@ -77,6 +83,7 @@ export function VideoPlayer({ src, autoPlay = true, initialTime, onProgress }: P
       onError: (msg) => {
         setError(msg);
         setLoading(false);
+        connectionStatusRef.current = null;
         setConnectionStatus(null);
       },
     });
@@ -94,8 +101,19 @@ export function VideoPlayer({ src, autoPlay = true, initialTime, onProgress }: P
     if (!video) return;
 
     let last = 0;
+    let lastMediaTime = video.currentTime;
     const onTime = () => {
-      setCurrentTime(video.currentTime);
+      const nextMediaTime = video.currentTime;
+      setCurrentTime(nextMediaTime);
+      if (
+        connectionStatusRef.current === "reconnecting" &&
+        (typeof navigator === "undefined" || navigator.onLine) &&
+        nextMediaTime > lastMediaTime + 0.05
+      ) {
+        connectionStatusRef.current = null;
+        setConnectionStatus(null);
+      }
+      lastMediaTime = nextMediaTime;
       // Throttle progress callback to ~1/sec.
       const now = Date.now();
       if (onProgress && now - last > 1000) {
@@ -108,7 +126,15 @@ export function VideoPlayer({ src, autoPlay = true, initialTime, onProgress }: P
     const onPause = () => setPlaying(false);
     const onWaiting = () => setBuffering(true);
     const onPlaying = () => setBuffering(false);
-    const onErr = () => setError("Stream unavailable. Please retry playback.");
+    const onErr = () => {
+      if (connectionStatusRef.current) return;
+      if (typeof navigator !== "undefined" && !navigator.onLine) {
+        connectionStatusRef.current = "offline";
+        setConnectionStatus("offline");
+        return;
+      }
+      setError("Stream unavailable. Please retry playback.");
+    };
 
     video.addEventListener("timeupdate", onTime);
     video.addEventListener("durationchange", onDur);
@@ -166,6 +192,7 @@ export function VideoPlayer({ src, autoPlay = true, initialTime, onProgress }: P
     if (playerRef.current?.retry()) {
       setError(null);
       setLoading(false);
+      connectionStatusRef.current = "reconnecting";
       setConnectionStatus("reconnecting");
     }
   };
