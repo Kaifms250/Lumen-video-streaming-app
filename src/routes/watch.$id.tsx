@@ -62,6 +62,7 @@ function WatchPage() {
         <div className="overflow-hidden rounded-2xl border border-border bg-black shadow-2xl">
           <VideoPlayer
             src={movie.videoUrl}
+            title={movie.title}
             autoPlay
             initialTime={initialTime}
             onProgress={handleProgress}
