@@ -297,7 +297,7 @@ export function VideoPlayer({
     if (!video) return;
     const selectedIndex = value === "off" ? -1 : Number(value);
     for (let index = 0; index < video.textTracks.length; index += 1) {
-      const track = video.textTracks.item(index);
+      const track = video.textTracks[index];
       if (!track || (track.kind !== "captions" && track.kind !== "subtitles")) continue;
       track.mode = index === selectedIndex ? "showing" : "disabled";
     }
